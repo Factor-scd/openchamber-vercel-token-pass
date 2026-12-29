@@ -1,0 +1,32 @@
+{
+  "name": "vercel-token-pass",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": {
+      "openchamber": ">=2.10.0"
+    },
+    "id": "vercel-token-pass",
+    "name": "Vercel Token Pass",
+    "icon": "assets/vercel.svg",
+    "contributes": {
+      "service": {
+        "entry": "service/main.js",
+        "runtime": "host",
+        "provides": [
+          "quota"
+        ]
+      },
+      "quota": {
+        "providers": [
+          "vercel"
+        ]
+      }
+    }
+  },
+  "dependencies": {
+    "@openchamber/sdk": "2.10.0"
+  }
+}
