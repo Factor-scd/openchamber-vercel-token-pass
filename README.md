@@ -14,13 +14,12 @@ The service reads the Vercel AI Gateway key that OpenCode stores for the `vercel
 
 ## What it shows
 
-After install, a usage card appears after the built-in cards in Settings → Usage. It shows:
+After install, a usage card appears after the built-in cards in Settings → Usage. It shows the same percentages as the Token Pass page in Vercel:
 
-- A 5-hour window with used and limit amounts and the reset time
-- Remaining Token Pass credit in dollars with its monthly reset
-- The AI Gateway credits balance
+- Monthly allowance used with its reset date
+- 5-hour limit used with its reset time
 
-The plan label is `Token Pass` when a Token Pass is active, and `AI Gateway` otherwise. The Monthly row has no percentage because the Vercel API exposes only remaining credit and no monthly limit. Token Pass Plus has no 5-hour window, so that row is omitted.
+The plan label is `Token Pass` when a Token Pass is active, and `AI Gateway` otherwise. When the Vercel response has no monthly `granted` field, the Monthly percentage is derived from the 5-hour limit, which is 20% of the allowance. Token Pass Plus has no 5-hour window, so that row is omitted. The AI Gateway credits balance stays in dollars because Vercel reports it only as a balance.
 
 Tick Show in Work Status in Settings → Usage and the 5-hour reading joins the header rate limits, Work Status, the phone popover, and the desktop tray.
 

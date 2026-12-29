@@ -220,6 +220,10 @@ var toTimestamp = (value) => {
   return Number.isNaN(parsed) ? null : parsed;
 };
 var formatUsd = (amount) => `$${amount.toFixed(2)}`;
+var percentOf = (used, total) => {
+  const percent = Math.max(0, Math.min(100, used / total * 100));
+  return Math.round(percent * 100) / 100;
+};
 var mapCredits = (payload) => {
   if (!isRecord(payload)) {
     return failure("Vercel AI Gateway answered something this extension cannot read.");
@@ -227,26 +231,27 @@ var mapCredits = (payload) => {
   const tokenPass = isRecord(payload.token_pass) ? payload.token_pass : null;
   const windows = {};
   if (tokenPass) {
-    if (isRecord(tokenPass.window)) {
-      const used = toAmount(tokenPass.window.used);
-      const limit = toAmount(tokenPass.window.limit);
-      if (used !== null && limit !== null && limit > 0) {
-        const resetAt = toTimestamp(tokenPass.window.resets_at);
+    const window2 = isRecord(tokenPass.window) ? tokenPass.window : null;
+    const windowLimit = window2 ? toAmount(window2.limit) : null;
+    if (window2 && windowLimit !== null && windowLimit > 0) {
+      const used = toAmount(window2.used);
+      if (used !== null) {
+        const resetAt = toTimestamp(window2.resets_at);
         windows["5h"] = {
-          usedPercent: Math.max(0, Math.min(100, used / limit * 100)),
+          usedPercent: percentOf(used, windowLimit),
           windowSeconds: FIVE_HOURS,
-          ...resetAt === null ? {} : { resetAt },
-          value: { kind: "spend", spent: used, limit }
+          ...resetAt === null ? {} : { resetAt }
         };
       }
     }
+    const granted = toAmount(tokenPass.granted);
     const remaining = toAmount(tokenPass.remaining);
-    if (remaining !== null) {
+    const monthlyGrant = granted !== null && granted > 0 ? granted : windowLimit !== null && windowLimit > 0 ? windowLimit * 5 : null;
+    if (monthlyGrant !== null && remaining !== null) {
       const resetAt = toTimestamp(tokenPass.resets_at);
       windows.monthly = {
-        usedPercent: null,
-        ...resetAt === null ? {} : { resetAt },
-        valueLabel: `${formatUsd(remaining)} left`
+        usedPercent: percentOf(monthlyGrant - remaining, monthlyGrant),
+        ...resetAt === null ? {} : { resetAt }
       };
     }
   }
