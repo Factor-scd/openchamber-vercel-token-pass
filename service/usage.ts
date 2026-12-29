@@ -78,6 +78,13 @@ export const mapCredits = (payload: unknown): QuotaProviderUsageData => {
         usedPercent: percentOf(monthlyGrant - remaining, monthlyGrant),
         ...(resetAt === null ? {} : { resetAt }),
       };
+    } else if (remaining !== null) {
+      const resetAt = toTimestamp(tokenPass.resets_at);
+      windows.monthly = {
+        usedPercent: null,
+        ...(resetAt === null ? {} : { resetAt }),
+        valueLabel: `${formatUsd(remaining)} left`,
+      };
     }
   }
 
@@ -98,9 +105,17 @@ export const mapCredits = (payload: unknown): QuotaProviderUsageData => {
   };
 };
 
-const bearerOf = (credential: QuotaProviderCredential): string => (
-  credential.type === 'api' ? credential.key : credential.access
-);
+const bearerOf = (credential: QuotaProviderCredential): string | null => {
+  if (!isRecord(credential)) return null;
+  const value = credential.type === 'api'
+    ? credential.key
+    : credential.type === 'oauth' ? credential.access : undefined;
+  if (typeof value !== 'string') return null;
+  const bearer = value.trim();
+  return bearer.length > 0 && !/[\r\n\0]/.test(bearer) ? bearer : null;
+};
+
+const MALFORMED_CREDENTIAL = 'The Vercel AI Gateway credential is missing or malformed. Reconnect the Vercel AI Gateway provider in Settings → Providers.';
 
 export const readUsage = async (
   credential: QuotaProviderCredential | undefined,
@@ -108,9 +123,7 @@ export const readUsage = async (
 ): Promise<QuotaProviderUsageData> => {
   if (!credential) return { ok: false, configured: false, error: 'Not configured', usage: null };
   const bearer = bearerOf(credential);
-  if (!bearer.trim()) {
-    return failure('The Vercel AI Gateway credential is empty. Reconnect the Vercel AI Gateway provider in Settings → Providers.');
-  }
+  if (!bearer) return failure(MALFORMED_CREDENTIAL);
 
   let response: Response;
   try {
@@ -119,8 +132,10 @@ export const readUsage = async (
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    return failure(`Vercel AI Gateway did not answer: ${reason}.`);
+    if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      return failure('Vercel AI Gateway did not answer in time.');
+    }
+    return failure('Vercel AI Gateway could not be reached. Check your connection and try again.');
   }
 
   if (response.status === 401 || response.status === 403) {

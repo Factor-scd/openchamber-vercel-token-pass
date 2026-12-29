@@ -11,4 +11,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
+      - run: bun test
+      - run: bunx openchamber-guest-bundle --node service/main.ts service/main.js
+      - run: git diff --exit-code -- service/main.js
       - run: bunx openchamber-guest-check

@@ -1,5 +1,6 @@
 // service/main.ts
 import http from "node:http";
+import { timingSafeEqual } from "node:crypto";
 // node_modules/@openchamber/sdk/dist/scrollbar-style.js
 var GUEST_SCROLLING_ATTRIBUTE = "data-oc-scrolling";
 var GUEST_SCROLLBAR_CSS = `
@@ -253,6 +254,13 @@ var mapCredits = (payload) => {
         usedPercent: percentOf(monthlyGrant - remaining, monthlyGrant),
         ...resetAt === null ? {} : { resetAt }
       };
+    } else if (remaining !== null) {
+      const resetAt = toTimestamp(tokenPass.resets_at);
+      windows.monthly = {
+        usedPercent: null,
+        ...resetAt === null ? {} : { resetAt },
+        valueLabel: `${formatUsd(remaining)} left`
+      };
     }
   }
   const balance = toAmount(payload.balance);
@@ -269,14 +277,22 @@ var mapCredits = (payload) => {
     usage: { windows }
   };
 };
-var bearerOf = (credential) => credential.type === "api" ? credential.key : credential.access;
+var bearerOf = (credential) => {
+  if (!isRecord(credential))
+    return null;
+  const value = credential.type === "api" ? credential.key : credential.type === "oauth" ? credential.access : undefined;
+  if (typeof value !== "string")
+    return null;
+  const bearer = value.trim();
+  return bearer.length > 0 && !/[\r\n\0]/.test(bearer) ? bearer : null;
+};
+var MALFORMED_CREDENTIAL = "The Vercel AI Gateway credential is missing or malformed. Reconnect the Vercel AI Gateway provider in Settings → Providers.";
 var readUsage = async (credential, fetchImpl = fetch) => {
   if (!credential)
     return { ok: false, configured: false, error: "Not configured", usage: null };
   const bearer = bearerOf(credential);
-  if (!bearer.trim()) {
-    return failure("The Vercel AI Gateway credential is empty. Reconnect the Vercel AI Gateway provider in Settings → Providers.");
-  }
+  if (!bearer)
+    return failure(MALFORMED_CREDENTIAL);
   let response;
   try {
     response = await fetchImpl(CREDITS_URL, {
@@ -284,8 +300,10 @@ var readUsage = async (credential, fetchImpl = fetch) => {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     });
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    return failure(`Vercel AI Gateway did not answer: ${reason}.`);
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      return failure("Vercel AI Gateway did not answer in time.");
+    }
+    return failure("Vercel AI Gateway could not be reached. Check your connection and try again.");
   }
   if (response.status === 401 || response.status === 403) {
     return failure("Vercel refused the AI Gateway key. Reconnect the Vercel AI Gateway provider in Settings → Providers.");
@@ -309,20 +327,50 @@ if (!port || !serviceToken) {
   process.exit(1);
 }
 var PROVIDER = "vercel";
+var BODY_LIMIT_BYTES = 64 * 1024;
+var EXPECTED_AUTHORIZATION = Buffer.from(`Bearer ${serviceToken}`);
+var isAuthorized = (header) => {
+  if (typeof header !== "string")
+    return false;
+  const actual = Buffer.from(header);
+  return actual.length === EXPECTED_AUTHORIZATION.length && timingSafeEqual(actual, EXPECTED_AUTHORIZATION);
+};
 var send = (res, status, body) => {
   res.writeHead(status, { "Content-Type": "application/json" });
   res.end(JSON.stringify(body));
 };
 var readBody = (req) => new Promise((resolve, reject) => {
-  let body = "";
+  const chunks = [];
+  let bytes = 0;
+  let settled = false;
   req.on("data", (chunk) => {
-    body += chunk;
+    if (settled)
+      return;
+    const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    bytes += buffer.length;
+    if (bytes > BODY_LIMIT_BYTES) {
+      settled = true;
+      resolve(null);
+      req.resume();
+      return;
+    }
+    chunks.push(buffer);
   });
-  req.on("end", () => resolve(body));
-  req.on("error", reject);
+  req.on("end", () => {
+    if (settled)
+      return;
+    settled = true;
+    resolve(Buffer.concat(chunks).toString("utf8"));
+  });
+  req.on("error", (error) => {
+    if (settled)
+      return;
+    settled = true;
+    reject(error);
+  });
 });
 var server = http.createServer((req, res) => {
-  if (req.headers.authorization !== `Bearer ${serviceToken}`) {
+  if (!isAuthorized(req.headers.authorization)) {
     send(res, 401, { error: "unauthorized" });
     return;
   }
@@ -336,6 +384,10 @@ var server = http.createServer((req, res) => {
     return;
   }
   readBody(req).then(async (body) => {
+    if (body === null) {
+      send(res, 413, { error: "request body too large" });
+      return;
+    }
     const request = readQuotaProviderRequest(body);
     if (!request) {
       send(res, 400, { error: "not a usage call this service understands" });

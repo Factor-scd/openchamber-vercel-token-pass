@@ -19,7 +19,7 @@ After install, a usage card appears after the built-in cards in Settings → Usa
 - Monthly allowance used with its reset date
 - 5-hour limit used with its reset time
 
-The plan label is `Token Pass` when a Token Pass is active, and `AI Gateway` otherwise. When the Vercel response has no monthly `granted` field, the Monthly percentage is derived from the 5-hour limit, which is 20% of the allowance. Token Pass Plus has no 5-hour window, so that row is omitted. The AI Gateway credits balance stays in dollars because Vercel reports it only as a balance.
+The plan label is `Token Pass` when a Token Pass is active, and `AI Gateway` otherwise. When the Vercel response has no monthly `granted` field, the Monthly percentage is derived from the 5-hour limit, which is 20% of the allowance. When both are absent, the Monthly row shows remaining dollars without a percentage. Token Pass Plus has no 5-hour window, so that row is omitted. The AI Gateway credits balance stays in dollars because Vercel reports it only as a balance.
 
 Tick Show in Work Status in Settings → Usage and the 5-hour reading joins the header rate limits, Work Status, the phone popover, and the desktop tray.
 
@@ -35,6 +35,7 @@ Run from the repository root:
 
 ```sh
 bun install
+bun test
 bunx openchamber-guest-bundle --node service/main.ts service/main.js
 bunx openchamber-guest-check
 ```
@@ -47,3 +48,7 @@ Files:
 - `service/usage.ts` maps `GET https://ai-gateway.vercel.sh/v1/credits` into the usage provider shape.
 - `service/main.ts` serves `/health` and `/quota`.
 - `assets/vercel.svg` is the icon.
+
+## License
+
+MIT. `service/main.js` bundles `@openchamber/sdk`; its notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

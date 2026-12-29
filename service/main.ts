@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
 
 import {
   QUOTA_PROVIDER_PATH,
@@ -16,21 +17,50 @@ if (!port || !serviceToken) {
 }
 
 const PROVIDER = 'vercel';
+const BODY_LIMIT_BYTES = 64 * 1024;
+const EXPECTED_AUTHORIZATION = Buffer.from(`Bearer ${serviceToken}`);
+
+const isAuthorized = (header: string | undefined): boolean => {
+  if (typeof header !== 'string') return false;
+  const actual = Buffer.from(header);
+  return actual.length === EXPECTED_AUTHORIZATION.length && timingSafeEqual(actual, EXPECTED_AUTHORIZATION);
+};
 
 const send = (res: http.ServerResponse, status: number, body: QuotaProviderResult | { ok: true } | { error: string }): void => {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(body));
 };
 
-const readBody = (req: http.IncomingMessage): Promise<string> => new Promise((resolve, reject) => {
-  let body = '';
-  req.on('data', (chunk) => { body += chunk; });
-  req.on('end', () => resolve(body));
-  req.on('error', reject);
+const readBody = (req: http.IncomingMessage): Promise<string | null> => new Promise((resolve, reject) => {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  let settled = false;
+  req.on('data', (chunk: Buffer | string) => {
+    if (settled) return;
+    const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    bytes += buffer.length;
+    if (bytes > BODY_LIMIT_BYTES) {
+      settled = true;
+      resolve(null);
+      req.resume();
+      return;
+    }
+    chunks.push(buffer);
+  });
+  req.on('end', () => {
+    if (settled) return;
+    settled = true;
+    resolve(Buffer.concat(chunks).toString('utf8'));
+  });
+  req.on('error', (error) => {
+    if (settled) return;
+    settled = true;
+    reject(error);
+  });
 });
 
 const server = http.createServer((req, res) => {
-  if (req.headers.authorization !== `Bearer ${serviceToken}`) {
+  if (!isAuthorized(req.headers.authorization)) {
     send(res, 401, { error: 'unauthorized' });
     return;
   }
@@ -44,6 +74,10 @@ const server = http.createServer((req, res) => {
     return;
   }
   readBody(req).then(async (body) => {
+    if (body === null) {
+      send(res, 413, { error: 'request body too large' });
+      return;
+    }
     const request = readQuotaProviderRequest(body);
     if (!request) {
       send(res, 400, { error: 'not a usage call this service understands' });
